@@ -16,13 +16,10 @@ int main(int argc, char *argv[]) {
     long int num_primes_gpu = 0, num_primes_cpu = 0, num_primes=0;
     long int  n, gpu_end;
     double start_time, end_time;
-
-    if (argc < 2) {
+    if (argc < 2) 
         n = 100000000; // Valor padrão se nenhum argumento for fornecido
-    } else {
+    else 
         n = strtol(argv[1], (char **) NULL, 10);
-    }
-
     gpu_end = n  * GPU_WORKLOAD / 100;
     if (gpu_end % 2 != 0) {
         gpu_end--; // Se for ímpar, subtrai 1 para tornar par
@@ -31,9 +28,8 @@ int main(int argc, char *argv[]) {
     #pragma omp parallel
     {
         #pragma omp master
-        {
-        // Tarefa 1: Processamento na GPU
-        #pragma omp task shared(num_primes_gpu, n)
+        {  
+        #pragma omp task shared(num_primes_gpu, n) // Tarefa 1: Processamento na GPU
         {
         #pragma omp target data map(tofrom:num_primes_gpu) device(1)
         #pragma omp target teams distribute parallel for reduction(+:num_primes_gpu)
@@ -41,8 +37,8 @@ int main(int argc, char *argv[]) {
                 if (is_prime(i)) num_primes_gpu++;
             }
         }
-        // Tarefa 2: Processamento na CPU
-        #pragma omp task shared(num_primes_cpu, n)
+    
+        #pragma omp task shared(num_primes_cpu, n) // Tarefa 2: Processamento na CPU
         #pragma omp parallel for reduction(+:num_primes_cpu) num_threads(4)
             for (long int j = gpu_end+1; j <= n; j++) {
                 if (is_prime(j)) num_primes_cpu++;

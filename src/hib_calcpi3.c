@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include <mpi.h>
 #include <omp.h>
-const long num_passos = 10000000000;
+const long long num_passos = 10000000000LL;
 
 int main(int argc, char *argv[]) { /* hib_calcpi3.c */
   int meu_ranque, num_procs, fornecido;
@@ -19,27 +19,32 @@ int main(int argc, char *argv[]) { /* hib_calcpi3.c */
   MPI_Comm_size(MPI_COMM_WORLD, &num_procs); 
   
   // Divisão da carga entre GPU e CPUs
-  long int split_point = (int)(num_passos * .7); // 30% para CPU, 70% para GPU
+  long long split_point = num_passos * 7 / 10; // 30% para CPU, 70% para GPU
 
   // Início da execução
   inicio = omp_get_wtime(); 
-  // Número de threads igual número de processadores + 1
+  // Equipe de threads da CPU (a thread master também participa do laço)
   #pragma omp parallel num_threads(9)
   {
-      // Thread master para comunicação e offloading para a GPU
+      // Thread master submete a tarefa assíncrona para a GPU
       #pragma omp master 
-      #pragma omp target data map(tofrom:soma_gpu) map(to:split_point) device(1)
-      #pragma omp target teams distribute parallel for nowait reduction(+:soma_gpu)
+      #pragma omp target teams distribute parallel for nowait map(tofrom:soma_gpu) \
+          firstprivate(split_point, meu_ranque, num_procs, passo) reduction(+:soma_gpu)
       // Saltos de acordo com o número de processos (MPI)
-      for (long int i = meu_ranque; i <= split_point; i += num_procs) { 
+      for (long long i = meu_ranque; i < split_point; i += num_procs) {
            double x = (i + 0.5) * passo;
            soma_gpu += 4.0 / (1.0 + x * x);
       }
-      // Threads secundárias para execução na CPU
-      #pragma omp for reduction(+:soma_cpu)
-      for (long int i = split_point+(meu_ranque+1); i < num_passos; i += num_procs) { 
+      // Todas as threads da equipe participam da execução na CPU
+      #pragma omp for nowait reduction(+:soma_cpu)
+      for (long long i = split_point+meu_ranque; i < num_passos; i += num_procs) {
            double x = (i + 0.5) * passo;
            soma_cpu += 4.0 / (1.0 + x * x);
+      }
+      // A thread master aguarda a conclusão do offloading.
+      #pragma omp master
+      {
+          #pragma omp taskwait
       }
   }
   // Calcula o valor local do processo

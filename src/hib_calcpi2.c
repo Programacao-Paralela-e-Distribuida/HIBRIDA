@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include <mpi.h>
 #include <omp.h>
-const long num_passos = 10000000000;
+const long long num_passos = 10000000000LL;
 
 int main(int argc, char *argv[]) {   /* hib_calcpi2.c */
   int meu_ranque, num_procs, fornecido;
@@ -21,10 +21,10 @@ int main(int argc, char *argv[]) {   /* hib_calcpi2.c */
   // Início da execução
   inicio = omp_get_wtime(); 
   // Offloading com OpenMP para o acelerador (GPU)
-  #pragma omp target data map(tofrom:soma) map(to:num_procs, num_passos, meu_ranque, passo) device(1)
-  #pragma omp target teams distribute parallel for reduction(+:soma)
+  #pragma omp target teams distribute parallel for map(tofrom:soma) \
+      firstprivate(num_procs, num_passos, meu_ranque, passo) reduction(+:soma)
   // Saltos de acordo com o número de processos (MPI)
-  for (long int i = meu_ranque; i < num_passos; i += num_procs) { 
+  for (long long i = meu_ranque; i < num_passos; i += num_procs) {
        double x = (i + 0.5) * passo;
        soma += 4.0 / (1.0 + x * x);
   }

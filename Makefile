@@ -1,33 +1,65 @@
+# Compila todos os exemplos C de src/ com um wrapper MPI.
+# make                               # GCC, apenas CPU (bin/)
+# make bin/hib_calcpi1               # um único exemplo
+# make PROFILE=gnu-gpu               # GCC + offload NVIDIA (bin/gnu-gpu/)
+# make PROFILE=nvhpc-gpu             # NVIDIA HPC SDK (bin/nvhpc-gpu/)
+# make PROFILE=nvhpc-cpu             # NVIDIA HPC SDK, CPU (bin/nvhpc-cpu/)
 #
-# Makefile 
-# Compila e gera os executáveis de todos os arquivos com extensão .c
-# presentes no diretório
-# mpirun --bind-to core:overload-allowed --oversubscribe -np 8 ./bin/mpi_omp_calpi
-#
-CC=mpicc
-CFLAGS = -O3 -Wall -fopenmp 
-LIBS=-lm -lgomp
-RM=rm -vf
-MV=mv
-BINDIR=./bin/
-SRCDIR=./src/
+# O mpicc deve pertencer a uma instalação MPI compatível com o compilador.
+# Verifique o wrapper (Open MPI: mpicc --showme; MPICH: mpicc -show).
+# Para mudar flags/compilador sem trocar de perfil, use make clean antes
+# ou escolha outro BINDIR. Os exemplos Fortran exigem revisão separada.
 
-vpath %.c ./src/
+.DEFAULT_GOAL := all
 
-SRCFILES= $(wildcard src/*.c)
-OBJFILES= $(patsubst src/%.c, %.o, $(SRCFILES))
-_PROGS= $(patsubst src/%.c, %, $(SRCFILES))
-PROGFILES=$(addprefix $(BINDIR),$(_PROGS))
+CC = mpicc
+PROFILE ?= gnu-cpu
+CFLAGS ?= -O3 -Wall
+LDLIBS ?= -lm
+SRCDIR ?= src
 
-.PHONY: all clean run 
+ifeq ($(PROFILE),gnu-cpu)
+    OMPFLAGS ?= -fopenmp
+    ACCFLAGS ?= -fopenacc
+    OFFLOADFLAGS ?= -foffload=disable
+    BINDIR ?= bin
+else ifeq ($(PROFILE),gnu-gpu)
+    OMPFLAGS ?= -fopenmp
+    ACCFLAGS ?= -fopenacc
+    OFFLOADFLAGS ?= -foffload=nvptx-none
+    BINDIR ?= bin/gnu-gpu
+else ifeq ($(PROFILE),nvhpc-gpu)
+    OMPFLAGS ?= -mp=gpu
+    ACCFLAGS ?= -acc=gpu
+    OFFLOADFLAGS ?=
+    BINDIR ?= bin/nvhpc-gpu
+else ifeq ($(PROFILE),nvhpc-cpu)
+    OMPFLAGS ?= -mp=multicore
+    ACCFLAGS ?= -acc=multicore
+    OFFLOADFLAGS ?=
+    BINDIR ?= bin/nvhpc-cpu
+else
+    $(error PROFILE desconhecido: $(PROFILE))
+endif
 
+SRCDIR := $(patsubst %/,%,$(SRCDIR))
+BINDIR := $(patsubst %/,%,$(BINDIR))
+
+SRCFILES := $(wildcard $(SRCDIR)/*.c)
+PROGFILES := $(patsubst $(SRCDIR)/%.c,$(BINDIR)/%,$(SRCFILES))
+ACC_PROGS := $(addprefix $(BINDIR)/,hib_calcpi4 mpi_acc_calcpi)
+
+.PHONY: all clean
 all: $(PROGFILES)
 
-$(BINDIR)%: $(SRCDIR)%.c
-	@if [ ! -d $(BINDIR) ]; then mkdir -p $(BINDIR); fi
-	$(CC) $(INC) $< $(CFLAGS) -o $@ $(LIBS)
+# Os dois exemplos OpenACC também utilizam rotinas da biblioteca OpenMP.
+$(ACC_PROGS): EXTRAFLAGS = $(ACCFLAGS)
+
+$(BINDIR)/%: $(SRCDIR)/%.c Makefile | $(BINDIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(OMPFLAGS) $(EXTRAFLAGS) $(OFFLOADFLAGS) $(LDFLAGS) $< -o $@ $(LDLIBS)
+
+$(BINDIR):
+	mkdir -p "$@"
 
 clean:
-	$(RM) $(OBJFILES) $(PROGFILES) *~
-## eof Makefile
-
+	$(RM) $(PROGFILES)
